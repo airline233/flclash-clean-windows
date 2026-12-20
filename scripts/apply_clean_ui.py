@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Apply restrained light theme, corners, and spacing patches to FlClash.
+"""Apply restrained light theme, corners, spacing, and dashboard sizing patches to FlClash.
 
 Usage:
     python3 scripts/apply_clean_ui.py --target /path/to/FlClash
@@ -44,14 +44,12 @@ def patch_file(path: Path, transform, *, dry_run: bool) -> bool:
 
 
 def patch_theme_provider(text: str) -> str:
-    # 1. Inject import into lib/providers/state.dart? No: theme.dart is `part of '../state.dart';`
-    # Check whether theme.dart is a part file or standalone library.
     if ".toCleanTheme()" in text:
         return text
     return replace_exact(
         text,
         r"(\.toPureBlack\(pureBlack\))(;)",
-        r"\1.toCleanTheme()\2",
+        r"\g<1>.toCleanTheme()\g<2>",
         "lib/providers/state/theme.dart -> hook toCleanTheme()",
     )
 
@@ -63,7 +61,7 @@ def patch_state_library(text: str) -> str:
     return replace_exact(
         text,
         r"(import 'package:fl_clash/common/common\.dart';)",
-        rf"\1\n{import_line}",
+        rf"\g<1>\n{import_line}",
         "lib/providers/state.dart -> import clean_theme.dart",
     )
 
@@ -85,9 +83,122 @@ def patch_layout(text: str) -> str:
         r"ViewMode\.mobile\s*=>\s*[0-9.]+,\s*"
         r"ViewMode\.laptop\s*=>\s*[0-9.]+,\s*"
         r"ViewMode\.desktop\s*=>\s*[0-9.]+,",
-        r"\1ViewMode.mobile => 6.0,\n      ViewMode.laptop => 9.0,\n      ViewMode.desktop => 10.0,",
+        r"\g<1>ViewMode.mobile => 6.0,\n      ViewMode.laptop => 9.0,\n      ViewMode.desktop => 10.0,",
         "lib/common/layout.dart -> cardSpacingOf",
     )
+
+
+def patch_dashboard_layout(text: str) -> str:
+    replacements = [
+        (
+            "DashboardRowHeights.top",
+            r"top = \(density\.isCompact \? [0-9.]+ : [0-9.]+\) \* scale,",
+            "top = (density.isCompact ? 156 : 176) * scale,",
+        ),
+        (
+            "DashboardRowHeights.control",
+            r"control = \(density\.isCompact \? [0-9.]+ : [0-9.]+\) \* scale,",
+            "control = (density.isCompact ? 48 : 54) * scale,",
+        ),
+        (
+            "DashboardRowHeights.middle",
+            r"middle = \(density\.isCompact \? [0-9.]+ : [0-9.]+\) \* scale,",
+            "middle = (density.isCompact ? 134 : 148) * scale,",
+        ),
+        (
+            "DashboardRowHeights.summary",
+            r"summary = \(density\.isCompact \? [0-9.]+ : [0-9.]+\) \* scale;",
+            "summary = (density.isCompact ? 96 : 100) * scale;",
+        ),
+    ]
+    for label, pattern, repl in replacements:
+        text = replace_exact(text, pattern, repl, f"lib/views/dashboard/layout.dart -> {label}")
+    return text
+
+
+def patch_dashboard_style(text: str) -> str:
+    replacements = [
+        (
+            "DashboardCorner.desktopCard",
+            r"static const desktopCard = [0-9.]+;",
+            "static const desktopCard = 10.0;",
+        ),
+        (
+            "DashboardCorner.mobileCard",
+            r"static const mobileCard = [0-9.]+;",
+            "static const mobileCard = 12.0;",
+        ),
+        (
+            "DashboardCorner.block",
+            r"static const block = [0-9.]+;",
+            "static const block = 8.0;",
+        ),
+        (
+            "DashboardCorner.mobileBlock",
+            r"static const mobileBlock = [0-9.]+;",
+            "static const mobileBlock = 8.0;",
+        ),
+        (
+            "DashboardCorner.tab",
+            r"static const tab = [0-9.]+;",
+            "static const tab = 8.0;",
+        ),
+        (
+            "DashboardCorner.tableHeader",
+            r"static const tableHeader = [0-9.]+;",
+            "static const tableHeader = 6.0;",
+        ),
+        (
+            "DashboardCorner.badge",
+            r"static const badge = [0-9.]+;",
+            "static const badge = 6.0;",
+        ),
+        (
+            "LargeCardInsets.narrow",
+            r"static const narrow = EdgeInsets\.symmetric\(horizontal:\s*[0-9.]+,\s*vertical:\s*[0-9.]+\);",
+            "static const narrow = EdgeInsets.symmetric(horizontal: 14, vertical: 12);",
+        ),
+        (
+            "LargeCardInsets.wide",
+            r"static const wide = EdgeInsets\.symmetric\(horizontal:\s*[0-9.]+,\s*vertical:\s*[0-9.]+\);",
+            "static const wide = EdgeInsets.symmetric(horizontal: 16, vertical: 13);",
+        ),
+    ]
+    for label, pattern, repl in replacements:
+        text = replace_exact(text, pattern, repl, f"lib/views/dashboard/style.dart -> {label}")
+    return text
+
+
+def patch_dashboard_card(text: str) -> str:
+    return replace_exact(
+        text,
+        r"(DashboardDensity\.compact => const EdgeInsets\.symmetric\(\s*)"
+        r"horizontal:\s*[0-9.]+,\s*"
+        r"vertical:\s*[0-9.]+,",
+        r"\g<1>horizontal: 14,\n    vertical: 11,",
+        "lib/views/dashboard/widgets/card.dart -> dashboardCardPadding(compact)",
+    )
+
+
+def patch_dashboard_view(text: str) -> str:
+    text = replace_exact(
+        text,
+        r"const _maxColumnWidth = [0-9.]+;",
+        "const _maxColumnWidth = 360.0;",
+        "lib/views/dashboard/dashboard.dart -> _maxColumnWidth",
+    )
+    text = replace_exact(
+        text,
+        r"(EdgeInsetsDirectional _desktopPaddingOf\(BuildContext context\) =>\s*"
+        r"EdgeInsetsDirectional\.fromSTEB\(\s*)"
+        r"[0-9.]+,\s*"
+        r"(context\.contentTopPadding,\s*)"
+        r"[0-9.]+,\s*"
+        r"[0-9.]+(\s*\+\s*MediaQuery\.paddingOf\(context\)\.bottom,)",
+        r"\g<1>14,\n      \g<2>18,\n      18\g<3>",
+        "lib/views/dashboard/dashboard.dart -> _desktopPaddingOf",
+    )
+    return text
 
 
 def patch_prism_shape(text: str) -> str:
@@ -228,7 +339,7 @@ def patch_prism_metrics(text: str) -> str:
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Apply clean light theme, restrained corners, and moderate-compact spacing to FlClash."
+        description="Apply clean light theme, restrained corners, spacing, and dashboard sizing to FlClash."
     )
     parser.add_argument(
         "--target",
@@ -261,6 +372,10 @@ def main() -> int:
         (target / "lib" / "providers" / "state" / "theme.dart", patch_theme_provider),
         (target / "lib" / "common" / "constant.dart", patch_constant),
         (target / "lib" / "common" / "layout.dart", patch_layout),
+        (target / "lib" / "views" / "dashboard" / "layout.dart", patch_dashboard_layout),
+        (target / "lib" / "views" / "dashboard" / "style.dart", patch_dashboard_style),
+        (target / "lib" / "views" / "dashboard" / "widgets" / "card.dart", patch_dashboard_card),
+        (target / "lib" / "views" / "dashboard" / "dashboard.dart", patch_dashboard_view),
         (target / "plugins" / "prism_ui" / "lib" / "shape.dart", patch_prism_shape),
         (target / "plugins" / "prism_ui" / "lib" / "metrics.dart", patch_prism_metrics),
     ]

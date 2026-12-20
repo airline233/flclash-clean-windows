@@ -20,10 +20,16 @@
    - 统一列表前缀图标底板 `glyphFills` 为中性浅灰底 + 深灰图标（仅连接主状态保留柔和主色），默认主色从珊瑚红改为克制的冷蓝 `#2F6FED`（仍可在应用内自由换色）。
    - 深色模式同步调整为中性炭灰体系，切换深色时不会违和。
 
-2. **圆角收窄（`plugins/prism_ui/lib/shape.dart`）**
+2. **全局圆角收窄（`plugins/prism_ui/lib/shape.dart`）**
    - `AppCorner` 由原版 iOS 27 大圆角收窄为克制档位：`sm 8→6`、`md 16→10`、`lg 20→12`、`xl 24→14`、`xxl 28→16`、`listGroup 26→12`、`alert 34→14`。
 
-3. **中等偏紧凑间距与控件尺寸（`plugins/prism_ui/lib/metrics.dart`、`lib/common/layout.dart`）**
+3. **首页大卡片缩小与圆角收紧（`lib/views/dashboard/`）**
+   - 桌面网格行高（`DashboardRowHeights`）：顶行状态/速率卡 `208/176 → 176/156`，控制条 `64/56 → 54/48`，中行信息卡 `176/152 → 148/134`，底行摘要卡 `120/112 → 100/96`。
+   - 卡片最大列宽与外边距：`_maxColumnWidth` `440 → 360`，桌面外边距 `16/24/24 → 14/18/18`。
+   - 首页专属圆角进一步收紧：`DashboardCorner.desktopCard` `32 → 10`、`mobileCard` `34 → 12`、`block` `20 → 8`、`tab` `16 → 8`、`tableHeader` `12 → 6`、`badge` `14 → 6`。
+   - 首页卡片内边距：`LargeCardInsets.wide` `22×20 → 16×13`，紧凑态内边距 `20×16 → 14×11`。
+
+4. **全局间距与控件尺寸（`plugins/prism_ui/lib/metrics.dart`、`lib/common/layout.dart`）**
    - 页面外边距与列表内边距：`ListInsets` 收窄至 `12~16`（原 `16~20`）。
    - 分组区块间距：`listSectionGap` 从 `35.0` 降至 `20.0`，`infoSectionSpacing` 从 `16.0` 降至 `12.0`。
    - 列表行高与留白：`listRowMinHeight` 从 `44.0` 调整为 `40.0`，单行上下内边距从 `15.5` 调整为 `11.0`，双行从 `10.0` 调整为 `8.0`，保持清晰可读与舒适点击区。

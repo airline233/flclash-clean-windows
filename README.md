@@ -22,7 +22,7 @@
 ## 改动与构建说明
 
 1. **复用上游预编译内核（默认开启，自动回退）**
-   - 构建上游已发布的 Release tag 时，工作流自动下载同版本官方 `FlClash-*-windows-amd64-portable.zip`，按其内置 `manifest.json` 提取 `FlClashCore.exe`、`FlClashHelperService.exe` 及内核依赖库注入 `libclash/windows-x64/prebuilt/`，并将 `pubspec.yaml` 中的 `setup.build_assets` 设为 `false`，跳过 Go、NASM 与 Concord 内核编译，显著缩短构建时间。
+   - 构建上游已发布的 Release tag 时，工作流自动下载同版本官方 `FlClash-*-windows-amd64-portable.zip`，按其内置 `manifest.json` 提取 `FlClashCore.exe`、`FlClashHelperService.exe` 及内核依赖库注入 `libclash/windows-x64/prebuilt/`，并将 `plugins/setup/hook/build.dart` 置为空操作（保持 `pubspec.yaml` 校验通过），跳过 Go、NASM 与 Concord 内核编译，显著缩短构建时间。
    - 若手动指定未发版分支（如 `main`）且上游无对应便携包，工作流自动回退为从源码编译内核。
 
 2. **应用内自动更新指向本仓库（`lib/common/constant.dart`）**

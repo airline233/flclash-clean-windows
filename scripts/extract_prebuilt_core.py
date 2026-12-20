@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Extract prebuilt Windows Core + Helper artifacts from an official FlClash portable zip
-and disable the `setup` core build hook in pubspec.yaml.
+and replace `plugins/setup/hook/build.dart` with a no-op hook so `tool/package.dart`
+passes its `pubspec.yaml` guard while skipping Concord/Go/Helper compilation.
 
 Usage:
     python3 scripts/extract_prebuilt_core.py \
@@ -12,26 +13,34 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
 import shutil
 import sys
 import zipfile
 from pathlib import Path
 
+NOOP_HOOK = """import 'package:hooks/hooks.dart';
 
-def disable_setup_build_assets(pubspec_path: Path) -> None:
-    text = pubspec_path.read_text(encoding="utf-8")
-    pattern = r"(^\s*setup:\s*\n\s*build_assets:\s*)true\b"
-    updated, count = re.subn(pattern, r"\g<1>false", text, flags=re.M)
-    if count != 1:
-        if re.search(r"^\s*setup:\s*\n\s*build_assets:\s*false\b", text, flags=re.M):
-            print("[OK] pubspec.yaml already has setup.build_assets: false")
-            return
+void main(List<String> args) async {
+  await build(args, (input, output) async {
+    // Prebuilt Core and Helper were extracted into libclash/ from the official release.
+  });
+}
+"""
+
+
+def stub_setup_build_hook(hook_path: Path) -> None:
+    if not hook_path.is_file():
+        raise FileNotFoundError(f"Expected setup build hook not found: {hook_path}")
+    original = hook_path.read_text(encoding="utf-8")
+    if original == NOOP_HOOK:
+        print(f"[OK] setup build hook already stubbed -> {hook_path.name}")
+        return
+    if "CoreBuilder" not in original:
         raise RuntimeError(
-            f"Could not find `setup:\\n  build_assets: true` in {pubspec_path}"
+            f"Unexpected content in {hook_path}; expected CoreBuilder invocation."
         )
-    pubspec_path.write_text(updated, encoding="utf-8", newline="\n")
-    print("[OK] set hooks.user_defines.setup.build_assets = false in pubspec.yaml")
+    hook_path.write_text(NOOP_HOOK, encoding="utf-8", newline="\n")
+    print("[OK] stubbed plugins/setup/hook/build.dart to skip core compilation")
 
 
 def extract_core_set(zip_path: Path, target_root: Path, platform_key: str = "windows-x64") -> None:
@@ -112,7 +121,7 @@ def main() -> int:
 
     target = args.target.resolve()
     extract_core_set(args.portable_zip.resolve(), target, platform_key=args.platform_key)
-    disable_setup_build_assets(target / "pubspec.yaml")
+    stub_setup_build_hook(target / "plugins" / "setup" / "hook" / "build.dart")
     return 0
 
 

@@ -105,6 +105,15 @@ jobs:
           submodules: recursive
           path: upstream
 
+      - name: Record upstream commit SHA
+        id: upstream_meta
+        shell: bash
+        run: |
+          set -euo pipefail
+          SHA=$(git -C upstream rev-parse HEAD)
+          echo "sha=${SHA}" >> "$GITHUB_OUTPUT"
+          echo "Upstream commit: ${SHA}"
+
       - name: Read pinned toolchain versions from upstream workflow
         id: versions
         shell: bash
@@ -130,6 +139,20 @@ jobs:
       - name: Apply Clean UI and update-repo patches
         shell: bash
         run: python3 patch-repo/scripts/apply_clean_ui.py --target upstream --repo "${GITHUB_REPOSITORY}"
+
+      - name: Package patched corresponding source (GPL-3.0)
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ needs.check-upstream.outputs.release_tag }}
+        run: |
+          set -euo pipefail
+          mkdir -p release-extra
+          tar --exclude='.git' \
+              --exclude='upstream/dist' \
+              --exclude='upstream/build' \
+              -czf "release-extra/FlClash-${RELEASE_TAG}-patched-source.tar.gz" \
+              upstream
+          ls -lh "release-extra/FlClash-${RELEASE_TAG}-patched-source.tar.gz"
 
       - name: Install NASM
         shell: bash
@@ -202,7 +225,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: flclash-clean-windows-x64
-          path: upstream/dist/*
+          path: |
+            upstream/dist/*
+            release-extra/*.tar.gz
           if-no-files-found: error
 
       - name: Publish GitHub Release
@@ -212,10 +237,16 @@ jobs:
           name: FlClash ${{ needs.check-upstream.outputs.upstream_ref }} (Clean Windows)
           prerelease: ${{ needs.check-upstream.outputs.is_stable != 'true' }}
           body: |
-            Upstream: `concord-net/FlClash@${{ needs.check-upstream.outputs.upstream_ref }}`
+            Unofficial modified Windows build based on [`concord-net/FlClash@${{ needs.check-upstream.outputs.upstream_ref }}`](https://github.com/concord-net/FlClash/tree/${{ steps.upstream_meta.outputs.sha }}) (commit `${{ steps.upstream_meta.outputs.sha }}`).
 
-            Applied patches:
+            ### Modifications
             - Minimalist light palette (`patches/clean_theme.dart`)
             - Restrained corners, spacing, and compact dashboard cards (`scripts/apply_clean_ui.py`)
             - In-app auto-update redirected to `${{ github.repository }}`
-          files: upstream/dist/*
+
+            ### License & Source Code
+            Distributed under **GNU General Public License v3.0 (GPL-3.0)**, retaining upstream copyrights of `concord-net/FlClash` and `chen08209/prism_ui`.
+            The complete patched corresponding source archive (`FlClash-${{ needs.check-upstream.outputs.release_tag }}-patched-source.tar.gz`) is attached to this release.
+          files: |
+            upstream/dist/*
+            release-extra/*.tar.gz

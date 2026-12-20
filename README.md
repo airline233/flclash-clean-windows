@@ -1,14 +1,17 @@
 # FlClash Clean (Windows)
 
-以 Patch 方式跟随 [concord-net/FlClash](https://github.com/concord-net/FlClash) 上游更新的 Windows 构建仓库。所有视觉改动与自动更新指向均通过独立配色文件和常量替换脚本注入，不直接维护上游分叉源码。
+基于 [concord-net/FlClash](https://github.com/concord-net/FlClash)（及子模块 [chen08209/prism_ui](https://github.com/chen08209/prism_ui)）的非官方 Windows UI 调整构建仓库。以 Patch 方式跟随上游更新，不直接维护上游分叉源码。
+
+> 声明：本项目为第三方非官方构建，原项目版权归 `concord-net/FlClash` 与 `chen08209/prism_ui` 原作者所有。本项目及其发布的二进制产物与补丁源码均遵循 **GPL-3.0** 许可证发布，且每次 Release 均随安装包附带完整的打补丁后对应源码压缩包（`FlClash-<tag>-patched-source.tar.gz`）。
 
 ## 目录结构
 
 ```text
 .
-├── .github/workflows/build-windows.yml   # 自动检测上游新版本、打补丁并构建 Windows 安装包/便携包
+├── .github/workflows/build-windows.yml   # 自动检测上游新版本、打补丁、打包对应源码并构建 Windows 安装包/便携包
 ├── patches/clean_theme.dart              # 简约浅色配色（含中性暗色兜底）
 ├── scripts/apply_clean_ui.py             # 跨主仓与 plugins/prism_ui 子模块的补丁脚本
+├── LICENSE                               # GNU General Public License v3.0
 └── README.md
 ```
 
@@ -45,7 +48,7 @@
 
 1. 在 GitHub 新建一个仓库，将本目录内容推送上去。
 2. 在仓库 **Settings → Actions → General → Workflow permissions** 中开启 **Read and write permissions**（用于自动发布 Release）。
-3. 进入 **Actions → Build FlClash Clean (Windows) → Run workflow** 即可立即构建当前上游最新正式版；此后工作流会每天自动检查上游新 tag，发现新版本即自动打补丁、编译 Windows x64 安装包（`.exe`）和便携版（`.zip`）并发布到本仓库 Releases。
+3. 进入 **Actions → Build FlClash Clean (Windows) → Run workflow** 即可立即构建当前上游最新正式版；此后工作流会每天自动检查上游新 tag，发现新版本即自动打补丁、打包对应源码、编译 Windows x64 安装包（`.exe`）和便携版（`.zip`）并发布到本仓库 Releases。
 4. 工作流会自动从上游 `.github/workflows/build.yaml` 读取固定版本的 Flutter、Go 与 CA 证书校验和，无需在每次上游升级工具链时手动改配置。
 
 ### 方式二：本地验证或构建
@@ -58,6 +61,6 @@ python3 scripts/apply_clean_ui.py --target upstream             # 实际写入�
 
 后续按上游 README 在 Windows 环境执行 `flutter pub get` 与 `dart tool/package.dart windows` 即可。
 
-## 上游变动维护
+## 许可证
 
-`scripts/apply_clean_ui.py` 对每一个修改点都做了精确匹配计数校验：只要上游重命名了某个常量或改变了挂钩点，脚本会直接报错并指出具体位置，避免静默失效。调整圆角、间距或色值时，只需修改 `patches/clean_theme.dart` 和 `scripts/apply_clean_ui.py` 中的对应数值即可。
+本项目遵循 [GNU General Public License v3.0](LICENSE)。

@@ -1,0 +1,214 @@
+name: Build FlClash Clean (Windows)
+
+on:
+  workflow_dispatch:
+    inputs:
+      upstream_ref:
+        description: "Upstream tag or branch (leave empty for latest release tag)"
+        required: false
+        default: ""
+      include_prerelease:
+        description: "Follow upstream prereleases when upstream_ref is empty"
+        type: boolean
+        required: false
+        default: false
+      force_build:
+        description: "Build even if this release tag already exists in this repository"
+        type: boolean
+        required: false
+        default: false
+  schedule:
+    # Check upstream once a day at 02:30 UTC (10:30 UTC+8)
+    - cron: "30 2 * * *"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-flclash-windows-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  check-upstream:
+    name: Resolve Upstream Release
+    runs-on: ubuntu-latest
+    outputs:
+      should_build: ${{ steps.resolve.outputs.should_build }}
+      upstream_ref: ${{ steps.resolve.outputs.upstream_ref }}
+      release_tag: ${{ steps.resolve.outputs.release_tag }}
+      is_stable: ${{ steps.resolve.outputs.is_stable }}
+    steps:
+      - name: Resolve target ref
+        id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_REF: ${{ github.event.inputs.upstream_ref }}
+          INCLUDE_PRE: ${{ github.event.inputs.include_prerelease }}
+          FORCE_BUILD: ${{ github.event.inputs.force_build }}
+        run: |
+          set -euo pipefail
+          if [ -n "$INPUT_REF" ]; then
+            UPSTREAM_REF="$INPUT_REF"
+          elif [ "$INCLUDE_PRE" = "true" ]; then
+            UPSTREAM_REF=$(gh api repos/concord-net/FlClash/releases --jq '.[0].tag_name')
+          else
+            UPSTREAM_REF=$(gh api repos/concord-net/FlClash/releases/latest --jq '.tag_name')
+          fi
+
+          if [ -z "$UPSTREAM_REF" ] || [ "$UPSTREAM_REF" = "null" ]; then
+            echo "Failed to resolve upstream release tag." >&2
+            exit 1
+          fi
+
+          RELEASE_TAG="${UPSTREAM_REF}-clean"
+          IS_STABLE="true"
+          if [[ "$UPSTREAM_REF" == *"-"* ]] || [[ "$UPSTREAM_REF" != v* ]]; then
+            IS_STABLE="false"
+          fi
+
+          SHOULD_BUILD="true"
+          if [ "$FORCE_BUILD" != "true" ]; then
+            if gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${RELEASE_TAG}" >/dev/null 2>&1; then
+              echo "Release ${RELEASE_TAG} already exists; skipping."
+              SHOULD_BUILD="false"
+            fi
+          fi
+
+          {
+            echo "should_build=${SHOULD_BUILD}"
+            echo "upstream_ref=${UPSTREAM_REF}"
+            echo "release_tag=${RELEASE_TAG}"
+            echo "is_stable=${IS_STABLE}"
+          } >> "$GITHUB_OUTPUT"
+
+  build-windows:
+    name: Build Windows x64
+    needs: check-upstream
+    if: needs.check-upstream.outputs.should_build == 'true'
+    runs-on: windows-2022
+    steps:
+      - name: Checkout patch repo
+        uses: actions/checkout@v4
+        with:
+          path: patch-repo
+
+      - name: Enable git long paths
+        run: git config --global core.longpaths true
+
+      - name: Checkout upstream FlClash
+        uses: actions/checkout@v4
+        with:
+          repository: concord-net/FlClash
+          ref: ${{ needs.check-upstream.outputs.upstream_ref }}
+          submodules: recursive
+          path: upstream
+
+      - name: Read pinned toolchain versions from upstream workflow
+        id: versions
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - << 'EOF'
+          import os, re
+          from pathlib import Path
+
+          text = Path("upstream/.github/workflows/build.yaml").read_text(encoding="utf-8")
+          keys = ["FLUTTER_VERSION", "GO_VERSION", "CA_BUNDLE", "CA_BUNDLE_SHA256"]
+          out = Path(os.environ["GITHUB_OUTPUT"])
+          with out.open("a", encoding="utf-8") as f:
+              for key in keys:
+                  m = re.search(rf"^\s*{key}:\s*['\"]?([^'\"\s#]+)['\"]?", text, re.M)
+                  if not m:
+                      raise SystemExit(f"Could not find {key} in upstream build.yaml")
+                  val = m.group(1)
+                  print(f"{key}={val}")
+                  f.write(f"{key.lower()}={val}\n")
+          EOF
+
+      - name: Apply Clean UI patches
+        shell: bash
+        run: python3 patch-repo/scripts/apply_clean_ui.py --target upstream
+
+      - name: Install NASM
+        shell: bash
+        run: |
+          choco install nasm --no-progress -y > /dev/null
+          echo 'C:\Program Files\NASM' >> "$GITHUB_PATH"
+          echo 'LIBCLANG_PATH=C:\Program Files\LLVM\bin' >> "$GITHUB_ENV"
+
+      - name: Setup Rust cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: windows-clean-x64
+          workspaces: |
+            upstream/services/helper
+            upstream/plugins/rust_api/rust
+            upstream/concord
+          cache-directories: upstream/.dart_tool/hooks_runner
+
+      # Match upstream: master channel avoids Git for Windows unzip issue on Windows x64.
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: master
+          flutter-version: ${{ steps.versions.outputs.flutter_version }}
+          cache: true
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: ${{ steps.versions.outputs.go_version }}
+          cache: true
+          cache-dependency-path: upstream/concord/crates/tsnet/go/go.sum
+
+      - name: Fetch CA certificates
+        shell: bash
+        working-directory: upstream
+        env:
+          CA_BUNDLE: ${{ steps.versions.outputs.ca_bundle }}
+          CA_BUNDLE_SHA256: ${{ steps.versions.outputs.ca_bundle_sha256 }}
+        run: |
+          set -euo pipefail
+          bundle=concord/assets/ca-certificates.crt
+          curl -fsSL --retry 3 -o "$bundle" "https://curl.se/ca/$CA_BUNDLE"
+          echo "$CA_BUNDLE_SHA256  $bundle" | sha256sum -c -
+
+      - name: Install Flutter dependencies
+        working-directory: upstream
+        run: |
+          flutter --version
+          flutter pub get
+
+      - name: Build Windows packages
+        working-directory: upstream
+        env:
+          IS_STABLE: ${{ needs.check-upstream.outputs.is_stable }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "$IS_STABLE" = "true" ]; then
+            dart tool/package.dart windows --env stable -v
+          else
+            dart tool/package.dart windows -v
+          fi
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: flclash-clean-windows-x64
+          path: upstream/dist/*
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.check-upstream.outputs.release_tag }}
+          name: FlClash ${{ needs.check-upstream.outputs.upstream_ref }} (Clean Windows)
+          prerelease: ${{ needs.check-upstream.outputs.is_stable != 'true' }}
+          body: |
+            Upstream: `concord-net/FlClash@${{ needs.check-upstream.outputs.upstream_ref }}`
+
+            Applied patches:
+            - Minimalist light palette (`patches/clean_theme.dart`)
+            - Restrained corners and moderate-compact spacing (`scripts/apply_clean_ui.py`)
+          files: upstream/dist/*

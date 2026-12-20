@@ -40,8 +40,10 @@ jobs:
       upstream_ref: ${{ steps.resolve.outputs.upstream_ref }}
       release_tag: ${{ steps.resolve.outputs.release_tag }}
       is_stable: ${{ steps.resolve.outputs.is_stable }}
+      use_prebuilt_core: ${{ steps.resolve.outputs.use_prebuilt_core }}
+      portable_zip_url: ${{ steps.resolve.outputs.portable_zip_url }}
     steps:
-      - name: Resolve target ref
+      - name: Resolve target ref and prebuilt core asset
         id: resolve
         env:
           GH_TOKEN: ${{ github.token }}
@@ -71,6 +73,20 @@ jobs:
             IS_STABLE="false"
           fi
 
+          # Look up official Windows x64 portable zip to reuse prebuilt Concord core + Helper.
+          PORTABLE_ZIP_URL=""
+          if RELEASE_JSON=$(gh api "repos/concord-net/FlClash/releases/tags/${UPSTREAM_REF}" 2>/dev/null); then
+            PORTABLE_ZIP_URL=$(printf '%s' "$RELEASE_JSON" | jq -r '.assets[] | select(.name | test("-windows-amd64-portable\\.zip$")) | .browser_download_url' | head -n 1)
+          fi
+
+          USE_PREBUILT_CORE="false"
+          if [ -n "$PORTABLE_ZIP_URL" ] && [ "$PORTABLE_ZIP_URL" != "null" ]; then
+            USE_PREBUILT_CORE="true"
+            echo "Found prebuilt core archive: ${PORTABLE_ZIP_URL}"
+          else
+            echo "No official portable zip found for ${UPSTREAM_REF}; will compile core from source."
+          fi
+
           SHOULD_BUILD="true"
           if [ "$FORCE_BUILD" != "true" ]; then
             if gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${RELEASE_TAG}" >/dev/null 2>&1; then
@@ -84,6 +100,8 @@ jobs:
             echo "upstream_ref=${UPSTREAM_REF}"
             echo "release_tag=${RELEASE_TAG}"
             echo "is_stable=${IS_STABLE}"
+            echo "use_prebuilt_core=${USE_PREBUILT_CORE}"
+            echo "portable_zip_url=${PORTABLE_ZIP_URL}"
           } >> "$GITHUB_OUTPUT"
 
   build-windows:
@@ -157,7 +175,21 @@ jobs:
               upstream
           ls -lh "release-extra/FlClash-${RELEASE_TAG}-patched-source.tar.gz"
 
-      - name: Install NASM
+      - name: Reuse official prebuilt Core and Helper (skip core build)
+        if: needs.check-upstream.outputs.use_prebuilt_core == 'true'
+        shell: bash
+        env:
+          PORTABLE_ZIP_URL: ${{ needs.check-upstream.outputs.portable_zip_url }}
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 -o official-portable.zip "$PORTABLE_ZIP_URL"
+          python3 patch-repo/scripts/extract_prebuilt_core.py \
+            --portable-zip official-portable.zip \
+            --target upstream
+          rm -f official-portable.zip
+
+      - name: Install NASM (only when compiling core from source)
+        if: needs.check-upstream.outputs.use_prebuilt_core != 'true'
         shell: bash
         run: |
           choco install nasm --no-progress -y > /dev/null
@@ -167,10 +199,10 @@ jobs:
       - name: Setup Rust cache
         uses: Swatinem/rust-cache@v2
         with:
-          key: windows-clean-x64
+          key: windows-clean-x64-${{ needs.check-upstream.outputs.use_prebuilt_core }}
           workspaces: |
-            upstream/services/helper
             upstream/plugins/rust_api/rust
+            upstream/services/helper
             upstream/concord
           cache-directories: upstream/.dart_tool/hooks_runner
 
@@ -182,7 +214,8 @@ jobs:
           flutter-version: ${{ steps.versions.outputs.flutter_version }}
           cache: true
 
-      - name: Setup Go
+      - name: Setup Go (only when compiling core from source)
+        if: needs.check-upstream.outputs.use_prebuilt_core != 'true'
         uses: actions/setup-go@v5
         with:
           go-version: ${{ steps.versions.outputs.go_version }}

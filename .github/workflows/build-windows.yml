@@ -60,7 +60,9 @@ jobs:
             exit 1
           fi
 
-          RELEASE_TAG="${UPSTREAM_REF}-clean"
+          # Keep exact upstream tag format (e.g. v0.9.6 or v0.9.7-pre.2) so FlClash's
+          # built-in ReleaseVersion.isPublished and SHA256SUMS self-update checks pass.
+          RELEASE_TAG="${UPSTREAM_REF}"
           IS_STABLE="true"
           if [[ "$UPSTREAM_REF" == *"-"* ]] || [[ "$UPSTREAM_REF" != v* ]]; then
             IS_STABLE="false"
@@ -125,9 +127,9 @@ jobs:
                   f.write(f"{key.lower()}={val}\n")
           EOF
 
-      - name: Apply Clean UI patches
+      - name: Apply Clean UI and update-repo patches
         shell: bash
-        run: python3 patch-repo/scripts/apply_clean_ui.py --target upstream
+        run: python3 patch-repo/scripts/apply_clean_ui.py --target upstream --repo "${GITHUB_REPOSITORY}"
 
       - name: Install NASM
         shell: bash
@@ -183,14 +185,18 @@ jobs:
         working-directory: upstream
         env:
           IS_STABLE: ${{ needs.check-upstream.outputs.is_stable }}
+          RELEASE_TAG: ${{ needs.check-upstream.outputs.release_tag }}
         shell: bash
         run: |
           set -euo pipefail
-          if [ "$IS_STABLE" = "true" ]; then
-            dart tool/package.dart windows --env stable -v
-          else
-            dart tool/package.dart windows -v
+          args=(windows -v)
+          if [[ "$RELEASE_TAG" == v* ]]; then
+            args+=(--tag "$RELEASE_TAG")
           fi
+          if [ "$IS_STABLE" = "true" ]; then
+            args+=(--env stable)
+          fi
+          dart tool/package.dart "${args[@]}"
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
@@ -210,5 +216,6 @@ jobs:
 
             Applied patches:
             - Minimalist light palette (`patches/clean_theme.dart`)
-            - Restrained corners and moderate-compact spacing (`scripts/apply_clean_ui.py`)
+            - Restrained corners, spacing, and compact dashboard cards (`scripts/apply_clean_ui.py`)
+            - In-app auto-update redirected to `${{ github.repository }}`
           files: upstream/dist/*

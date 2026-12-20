@@ -1,6 +1,6 @@
 # FlClash Clean (Windows)
 
-以 Patch 方式跟随 [concord-net/FlClash](https://github.com/concord-net/FlClash) 上游更新的 Windows 构建仓库。所有视觉改动通过独立配色文件与常量替换脚本注入，不直接维护上游分叉源码。
+以 Patch 方式跟随 [concord-net/FlClash](https://github.com/concord-net/FlClash) 上游更新的 Windows 构建仓库。所有视觉改动与自动更新指向均通过独立配色文件和常量替换脚本注入，不直接维护上游分叉源码。
 
 ## 目录结构
 
@@ -12,24 +12,28 @@
 └── README.md
 ```
 
-## 视觉调整说明
+## 改动说明
 
-1. **简约浅色配色（`patches/clean_theme.dart`）**
+1. **应用内自动更新指向本仓库（`lib/common/constant.dart`）**
+   - CI构建时，将 `repository` 常量由 `concord-net/FlClash` 替换为自动读取的当前仓库 `GITHUB_REPOSITORY`。
+   - Release 标签沿用与上游完全一致的语义化版本格式（如 `v0.9.6` 或 `v0.9.7-pre.2`），并在打包时传入 `--tag`，确保 FlClash 内置的 `ReleaseVersion.isPublished` 检查、`FlClash-<version>-windows-amd64-setup.exe` 文件名匹配与 `SHA256SUMS` 校验全部正常工作（安装版支持应用内一键覆盖更新）。
+
+2. **简约浅色配色（`patches/clean_theme.dart`）**
    - 去除浅色背景上的 Material You 主色染色：页面底色为中性淡冷灰 `#F4F5F7`，卡片为纯白 `#FFFFFF`，内嵌块为 `#ECEEF2`，分割线为 `#E5E8ED`。
    - 压低容器饱和度：`primaryContainer` 改为 10% 主色叠加纯白，消除高饱和色块。
    - 统一列表前缀图标底板 `glyphFills` 为中性浅灰底 + 深灰图标（仅连接主状态保留柔和主色），默认主色从珊瑚红改为克制的冷蓝 `#2F6FED`（仍可在应用内自由换色）。
    - 深色模式同步调整为中性炭灰体系，切换深色时不会违和。
 
-2. **全局圆角收窄（`plugins/prism_ui/lib/shape.dart`）**
+3. **全局圆角收窄（`plugins/prism_ui/lib/shape.dart`）**
    - `AppCorner` 由原版 iOS 27 大圆角收窄为克制档位：`sm 8→6`、`md 16→10`、`lg 20→12`、`xl 24→14`、`xxl 28→16`、`listGroup 26→12`、`alert 34→14`。
 
-3. **首页大卡片缩小与圆角收紧（`lib/views/dashboard/`）**
+4. **首页大卡片缩小与圆角收紧（`lib/views/dashboard/`）**
    - 桌面网格行高（`DashboardRowHeights`）：顶行状态/速率卡 `208/176 → 176/156`，控制条 `64/56 → 54/48`，中行信息卡 `176/152 → 148/134`，底行摘要卡 `120/112 → 100/96`。
    - 卡片最大列宽与外边距：`_maxColumnWidth` `440 → 360`，桌面外边距 `16/24/24 → 14/18/18`。
-   - 首页专属圆角进一步收紧：`DashboardCorner.desktopCard` `32 → 10`、`mobileCard` `34 → 12`、`block` `20 → 8`、`tab` `16 → 8`、`tableHeader` `12 → 6`、`badge` `14 → 6`。
+   - 首页专属圆角收紧：`DashboardCorner.desktopCard` `32 → 10`、`mobileCard` `34 → 12`、`block` `20 → 8`、`tab` `16 → 8`、`tableHeader` `12 → 6`、`badge` `14 → 6`。
    - 首页卡片内边距：`LargeCardInsets.wide` `22×20 → 16×13`，紧凑态内边距 `20×16 → 14×11`。
 
-4. **全局间距与控件尺寸（`plugins/prism_ui/lib/metrics.dart`、`lib/common/layout.dart`）**
+5. **全局间距与控件尺寸（`plugins/prism_ui/lib/metrics.dart`、`lib/common/layout.dart`）**
    - 页面外边距与列表内边距：`ListInsets` 收窄至 `12~16`（原 `16~20`）。
    - 分组区块间距：`listSectionGap` 从 `35.0` 降至 `20.0`，`infoSectionSpacing` 从 `16.0` 降至 `12.0`。
    - 列表行高与留白：`listRowMinHeight` 从 `44.0` 调整为 `40.0`，单行上下内边距从 `15.5` 调整为 `11.0`，双行从 `10.0` 调整为 `8.0`，保持清晰可读与舒适点击区。

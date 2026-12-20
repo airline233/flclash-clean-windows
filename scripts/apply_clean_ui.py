@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Apply restrained light theme, corners, spacing, and dashboard sizing patches to FlClash.
+"""Apply restrained light theme, corners, spacing, dashboard sizing, and update-repo patches to FlClash.
 
 Usage:
     python3 scripts/apply_clean_ui.py --target /path/to/FlClash
+    python3 scripts/apply_clean_ui.py --target /path/to/FlClash --repo <username>/<repo>
     python3 scripts/apply_clean_ui.py --target /path/to/FlClash --dry-run
 """
 
@@ -13,6 +14,8 @@ import re
 import shutil
 import sys
 from pathlib import Path
+
+DEFAULT_UPDATE_REPO = "concord-net/FlClash"
 
 
 def replace_exact(
@@ -66,14 +69,25 @@ def patch_state_library(text: str) -> str:
     )
 
 
-def patch_constant(text: str) -> str:
-    # Change default accent from coral red (0xFFF44847) to restrained slate blue (0xFF2F6FED).
-    return replace_exact(
-        text,
-        r"const defaultPrimaryColor = 0x[0-9A-Fa-f]{8};",
-        "const defaultPrimaryColor = 0xFF2F6FED;",
-        "lib/common/constant.dart -> defaultPrimaryColor",
-    )
+def make_patch_constant(update_repo: str):
+    def patch_constant(text: str) -> str:
+        # Redirect in-app update checks and downloads to the custom release repository.
+        text = replace_exact(
+            text,
+            r"const repository = '[^']+';",
+            f"const repository = '{update_repo}';",
+            "lib/common/constant.dart -> repository",
+        )
+        # Change default accent from coral red (0xFFF44847) to restrained slate blue (0xFF2F6FED).
+        text = replace_exact(
+            text,
+            r"const defaultPrimaryColor = 0x[0-9A-Fa-f]{8};",
+            "const defaultPrimaryColor = 0xFF2F6FED;",
+            "lib/common/constant.dart -> defaultPrimaryColor",
+        )
+        return text
+
+    return patch_constant
 
 
 def patch_layout(text: str) -> str:
@@ -339,13 +353,18 @@ def patch_prism_metrics(text: str) -> str:
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Apply clean light theme, restrained corners, spacing, and dashboard sizing to FlClash."
+        description="Apply clean light theme, restrained corners, spacing, dashboard sizing, and update repo to FlClash."
     )
     parser.add_argument(
         "--target",
         required=True,
         type=Path,
         help="Path to the checked-out concord-net/FlClash repository root.",
+    )
+    parser.add_argument(
+        "--repo",
+        default=DEFAULT_UPDATE_REPO,
+        help=f"GitHub owner/repo for in-app auto-updates (default: {DEFAULT_UPDATE_REPO}).",
     )
     parser.add_argument(
         "--dry-run",
@@ -370,7 +389,7 @@ def main() -> int:
     tasks = [
         (target / "lib" / "providers" / "state.dart", patch_state_library),
         (target / "lib" / "providers" / "state" / "theme.dart", patch_theme_provider),
-        (target / "lib" / "common" / "constant.dart", patch_constant),
+        (target / "lib" / "common" / "constant.dart", make_patch_constant(args.repo)),
         (target / "lib" / "common" / "layout.dart", patch_layout),
         (target / "lib" / "views" / "dashboard" / "layout.dart", patch_dashboard_layout),
         (target / "lib" / "views" / "dashboard" / "style.dart", patch_dashboard_style),

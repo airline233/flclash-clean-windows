@@ -20,6 +20,9 @@ on:
   schedule:
     # Check upstream once a day at 02:30 UTC (10:30 UTC+8)
     - cron: "30 2 * * *"
+  push:
+    branches:
+      - main
 
 permissions:
   contents: write
